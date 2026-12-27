@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Oussama Essabti">
+<title>FatouraCheck</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --bg:#f3f4f9; --card:#fff; --ink:#1a1c2b; --soft:#5b6078; --line:#d5d8e5; --accent:#4b3fc4; --on-accent:#fff;
+  --error:#b3261e; --warning:#8a5a00; --info:#33588f; --good:#1c7044; color-scheme:light dark; }
+@media (prefers-color-scheme:dark) { :root { --bg:#12131c; --card:#1c1e2b; --ink:#ecedf5; --soft:#a3a8c0; --line:#383b50;
+  --accent:#a9a0ff; --on-accent:#12131c; --error:#ff8d84; --warning:#efbb5b; --info:#96bdf5; --good:#74d3a0; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,"Segoe UI","Noto Sans Arabic",sans-serif; }
+header, main, footer { max-width:1180px; margin:0 auto; padding:0 20px; }
+header { display:flex; flex-wrap:wrap; gap:8px 24px; align-items:end; justify-content:space-between; padding-top:28px; padding-bottom:20px; }
+h1 { margin:0; font-size:30px; line-height:1.2; letter-spacing:-.02em; }
+header p { margin:4px 0 0; color:var(--soft); }
+main { display:grid; grid-template-columns:minmax(0,1fr) 350px; gap:20px; align-items:start; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
+h2 { margin:0 0 12px; font-size:17px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+label { display:block; font-size:14px; color:var(--soft); }
+input, select { display:block; width:100%; min-height:42px; margin-top:4px; padding:8px 10px; font:inherit; color:var(--ink);
+  background:var(--bg); border:1px solid var(--line); border-radius:7px; }
+input.error { border-color:var(--error); } input.warning { border-color:var(--warning); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+button { min-height:42px; padding:8px 16px; font:inherit; font-weight:600; color:var(--ink); background:var(--card);
+  border:1px solid var(--line); border-radius:7px; cursor:pointer; }
+button.main { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+button:disabled { opacity:.5; cursor:not-allowed; }
+.bar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px; }
+.line { display:grid; grid-template-columns:minmax(0,3fr) repeat(4,minmax(0,1fr)) 42px; gap:8px; align-items:end; margin-bottom:12px; }
+.line button { padding:0; }
+#result { position:sticky; top:16px; }
+#summary { font-size:20px; font-weight:700; margin:0; }
+#summary.good { color:var(--good); } #summary.bad { color:var(--error); }
+#findings { list-style:none; margin:12px 0; padding:0; }
+#findings li { border-top:1px solid var(--line); }
+#findings button { width:100%; border:0; border-radius:0; padding:10px 0; background:none; font-weight:400; text-align:start; }
+#findings b { display:block; font-size:13px; } #findings small { display:block; color:var(--soft); }
+.t-error { color:var(--error); } .t-warning { color:var(--warning); } .t-info { color:var(--info); }
+#notice { padding:12px 16px; border:1px solid var(--line); border-radius:8px; background:var(--card); margin-bottom:16px; }
+.stack { display:grid; gap:8px; } .soft { color:var(--soft); font-size:14px; }
+footer { color:var(--soft); font-size:14px; padding-top:8px; padding-bottom:32px; }
+footer a { color:inherit; }
+[hidden] { display:none !important; }
+@media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } #result { position:static; } }
+@media (max-width:600px) { .line { grid-template-columns:1fr 1fr; padding-bottom:12px; border-bottom:1px solid var(--line); }
+  .line label:first-child { grid-column:1/-1; } }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>FatouraCheck</h1><p data-t="tagline"></p></div>
+  <label><span data-t="language"></span>
+    <select id="lang"><option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option></select>
+  </label>
+</header>
+<main>
+  <div>
+    <div class="bar">
+      <button class="main" id="open" data-t="open"></button>
+      <button id="example" data-t="example"></button>
+      <button id="clear" data-t="clear"></button>
+      <input type="file" id="file" accept=".pdf,.json,application/pdf,application/json" hidden>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <form id="form" autocomplete="off">
+      <section><h2 data-t="invoice"></h2><div class="grid">
+        <label><span data-t="number"></span><input name="number"></label>
+        <label><span data-t="issue_date"></span><input name="issue_date" type="date"></label>
+        <label><span data-t="due_date"></span><input name="due_date" type="date"></label>
+      </div></section>
+      <section><h2 data-t="seller"></h2><div class="grid">
+        <label><span data-t="regime"></span><select name="seller_regime"><option value="standard" data-t="standard"></option><option value="auto_entrepreneur" data-t="ae"></option></select></label>
+        <label><span data-t="name"></span><input name="seller.name"></label>
+        <label><span data-t="address"></span><input name="seller.address"></label>
+        <label>ICE<input name="seller.ice" inputmode="numeric" dir="ltr"></label>
+        <label><span data-t="tax_id"></span><input name="seller.tax_id" inputmode="numeric" dir="ltr"></label>
+        <label><span data-t="business_tax_id"></span><input name="seller.business_tax_id" inputmode="numeric" dir="ltr"></label>
+        <label><span data-t="trade_register"></span><input name="seller.trade_register"></label>
+      </div></section>
+      <section><h2 data-t="client"></h2><div class="grid">
+        <label><span data-t="client_type"></span><select name="client_type"><option value="business" data-t="business"></option><option value="individual" data-t="individual"></option></select></label>
+        <label><span data-t="name"></span><input name="client.name"></label>
+        <label><span data-t="address"></span><input name="client.address"></label>
+        <label>ICE<input name="client.ice" inputmode="numeric" dir="ltr"></label>
+      </div></section>
+      <section><h2 data-t="lines"></h2><div id="lines"></div><button type="button" id="add" data-t="add"></button></section>
+      <section><h2 data-t="totals"></h2><div class="grid">
+        <label><span data-t="before_vat"></span><input name="totals.before_vat" type="number" step="any"></label>
+        <label><span data-t="vat"></span><input name="totals.vat" type="number" step="any"></label>
+        <label><span data-t="with_vat"></span><input name="totals.with_vat" type="number" step="any"></label>
+        <label><span data-t="exemption"></span><input name="exemption_reason"></label>
+      </div><p><button type="button" id="fill" data-t="fill"></button></p></section>
+      <section><h2 data-t="payment"></h2><div class="grid">
+        <label><span data-t="method"></span><select name="payment.method"><option value=""></option><option value="transfer" data-t="transfer"></option><option value="cheque" data-t="cheque"></option><option value="cash" data-t="cash"></option><option value="card" data-t="card"></option><option value="direct_debit" data-t="direct_debit"></option><option value="bill" data-t="bill"></option><option value="other" data-t="other"></option></select></label>
+        <label><span data-t="reference"></span><input name="payment.reference"></label>
+      </div></section>
+    </form>
+  </div>
+  <section id="result" aria-live="polite">
+    <p id="summary"></p>
+    <ul id="findings"></ul>
+    <div class="stack">
+      <button class="main" id="xml" data-t="xml" disabled></button>
+      <button id="json" data-t="json"></button>
+      <p class="soft" data-t="xml_note"></p>
+    </div>
+  </section>
+</main>
+<footer><p data-t="privacy"></p><p>© 2026 Oussama Essabti · <a href="https://github.com/oussamaes1/fatouracheck">GitHub</a> · <a href="/docs">API</a></p></footer>
+<script>
+const T = {
+ tagline:["Check a Moroccan invoice before you send it","Vérifiez une facture marocaine avant de l'envoyer","تحقق من الفاتورة المغربية قبل إرسالها"],
+ language:["Language","Langue","اللغة"], open:["Open PDF or JSON","Ouvrir un PDF ou JSON","فتح ملف PDF أو JSON"],
+ example:["Try an example","Essayer un exemple","جرب مثالا"], clear:["Clear","Effacer","مسح"],
+ invoice:["Invoice","Facture","الفاتورة"], number:["Invoice number","Numéro de facture","رقم الفاتورة"],
+ issue_date:["Date","Date","التاريخ"], due_date:["Payment due","Échéance","تاريخ الاستحقاق"],
+ seller:["Seller","Vendeur","البائع"], client:["Client","Client","الزبون"], name:["Name","Nom ou raison sociale","الاسم"],
+ address:["Address","Adresse","العنوان"], regime:["Tax status","Régime","النظام الضريبي"],
+ standard:["Company or VAT-registered","Société ou assujetti","شركة أو خاضع للضريبة"], ae:["Auto-entrepreneur","Auto-entrepreneur","مقاول ذاتي"],
+ tax_id:["Tax number (IF)","Identifiant fiscal (IF)","رقم التعريف الضريبي (IF)"],
+ business_tax_id:["Business tax number (TP)","N° de taxe professionnelle (TP)","رقم الرسم المهني (TP)"],
+ trade_register:["Trade register (RC) and city","Registre de commerce (RC) et ville","السجل التجاري (RC) والمدينة"],
+ client_type:["Client is","Type de client","نوع الزبون"], business:["A business","Un professionnel","مهني"], individual:["A private person","Un particulier","شخص عادي"],
+ lines:["Goods and services","Biens et services","السلع والخدمات"], description:["Description","Désignation","البيان"],
+ quantity:["Quantity","Quantité","الكمية"], unit_price:["Price before VAT","Prix HT","الثمن بدون ضريبة"], discount:["Discount","Remise","الخصم"],
+ rate:["VAT %","TVA %","الضريبة %"], remove:["Remove line","Supprimer la ligne","حذف السطر"], add:["Add a line","Ajouter une ligne","إضافة سطر"],
+ totals:["Totals on the invoice (DH)","Totaux de la facture (DH)","مجاميع الفاتورة (درهم)"], before_vat:["Total before VAT (HT)","Total HT","المجموع بدون ضريبة (HT)"],
+ vat:["VAT","TVA","الضريبة"], with_vat:["Total with VAT (TTC)","Total TTC","المجموع مع الضريبة (TTC)"],
+ exemption:["Reason for no VAT","Motif d'exonération","سبب الإعفاء"], fill:["Calculate from the lines","Calculer à partir des lignes","احتساب من الأسطر"],
+ payment:["Payment","Paiement","الأداء"], method:["Method","Mode","الطريقة"], reference:["Reference","Référence","المرجع"],
+ transfer:["Bank transfer","Virement","تحويل بنكي"], cheque:["Cheque","Chèque","شيك"], cash:["Cash","Espèces","نقدا"], card:["Card","Carte","بطاقة"],
+ direct_debit:["Direct debit","Prélèvement","اقتطاع"], bill:["Bill of exchange","Effet de commerce","كمبيالة"], other:["Other","Autre","أخرى"],
+ xml:["Download XML (UBL 2.1)","Télécharger le XML (UBL 2.1)","تحميل XML (UBL 2.1)"], json:["Save as JSON","Enregistrer en JSON","حفظ بصيغة JSON"],
+ xml_note:["Morocco has not published its official e-invoice format yet. This XML is a standard UBL file, not a submission to the tax office.","Le Maroc n'a pas encore publié son format officiel. Ce XML est un fichier UBL standard, pas un dépôt auprès de la DGI.","لم ينشر المغرب بعد الصيغة الرسمية للفاتورة الإلكترونية. هذا الملف بصيغة UBL العادية وليس تصريحا لدى إدارة الضرائب."],
+ privacy:["Your invoice is not stored. This tool helps you find mistakes; it does not replace an accountant.","Votre facture n'est pas conservée. Cet outil aide à trouver des erreurs ; il ne remplace pas un comptable.","لا يتم حفظ فاتورتك. تساعدك هذه الأداة على إيجاد الأخطاء ولا تعوض المحاسب."],
+ start:["Open a file or fill in the form","Ouvrez un fichier ou remplissez le formulaire","افتح ملفا أو املأ الاستمارة"],
+ good:["No errors found","Aucune erreur trouvée","لم يتم العثور على أخطاء"], bad:["Errors to fix: ","Erreurs à corriger : ","أخطاء يجب تصحيحها: "],
+ error:["Error","Erreur","خطأ"], warning:["Check this","À vérifier","للتحقق"], info:["Note","À savoir","ملاحظة"],
+ draft:["Read from your PDF. Compare every field with the original: an empty field may only mean that it was not recognised.","Lu depuis votre PDF. Comparez chaque champ avec l'original : un champ vide peut simplement ne pas avoir été reconnu.","تمت القراءة من ملف PDF. قارن كل خانة مع الأصل: الخانة الفارغة قد تعني فقط أنه لم يتم التعرف عليها."],
+ unreadable:["This PDF could not be read. Scans and photos are not supported yet. You can fill in the form instead.","Ce PDF n'a pas pu être lu. Les scans et photos ne sont pas encore pris en charge. Vous pouvez remplir le formulaire.","تعذرت قراءة هذا الملف. الصور والملفات الممسوحة ضوئيا غير مدعومة بعد. يمكنك ملء الاستمارة."],
+ bad_json:["This is not a FatouraCheck JSON file.","Ce n'est pas un fichier JSON FatouraCheck.","هذا ليس ملف JSON خاصا بـ FatouraCheck."],
+ failed:["The check did not work. Look for unusual values, or try again.","La vérification a échoué. Cherchez une valeur inhabituelle ou réessayez.","فشل التحقق. ابحث عن قيمة غير عادية أو حاول مرة أخرى."],
+}
+const EXAMPLE = {number:"FA-2026-0044",issue_date:"2026-12-15",due_date:"2027-01-14",
+ seller:{name:"Atlas Exemple SARL",address:"12 rue des Oliviers, Casablanca",ice:"999000111000099",business_tax_id:"99000222",trade_register:"99333 Casablanca"},
+ client:{name:"Riad Exemple SARL",address:"5 avenue de la Menara, Marrakech",ice:"999000222000025"},
+ lines:[{description:"Création de site web",quantity:"1",unit_price:"8000",vat_rate:"20"},{description:"Hébergement, par mois",quantity:"12",unit_price:"150",vat_rate:"20"},{description:"Transport de matériel",quantity:"2",unit_price:"250",vat_rate:"14"}],
+ totals:{before_vat:"10300",vat:"2060",with_vat:"12360"},payment:{method:"transfer",reference:"VIR-20261215"}}
+const $ = id => document.getElementById(id), form = $('form')
+let extra = {}, computed = null, turn = 0, timer, noticeKey = ''
+let lang = 'fr'
+try { lang = localStorage.getItem('lang') || (['ar','en'].find(l => navigator.language.startsWith(l)) ?? 'fr') } catch {}
+if (!['en','fr','ar'].includes(lang)) lang = 'fr'
+const t = key => T[key][['en','fr','ar'].indexOf(lang)]
+
+function translate() {
+  document.documentElement.lang = lang
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t) })
+  document.querySelectorAll('[data-label]').forEach(e => e.setAttribute('aria-label', t(e.dataset.label)))
+  $('notice').textContent = noticeKey ? t(noticeKey) : ''
+}
+function notice(key) { noticeKey = key; $('notice').hidden = !key; translate() }
+
+function addLine(line = {}) {
+  const row = document.createElement('div')
+  row.className = 'line'
+  for (const [name, label] of [['description','description'],['quantity','quantity'],['unit_price','unit_price'],['discount','discount'],['vat_rate','rate']]) {
+    const box = document.createElement('label'), span = document.createElement('span'), input = document.createElement('input')
+    span.dataset.t = label
+    input.dataset.key = name
+    if (name !== 'description') { input.type = 'number'; input.step = 'any' }
+    input.value = line[name] ?? (name === 'vat_rate' ? 20 : '')
+    if (name === 'discount' && Number(input.value) === 0) input.value = ''
+    box.append(span, input); row.append(box)
+  }
+  const remove = document.createElement('button')
+  remove.type = 'button'; remove.textContent = '×'; remove.dataset.label = 'remove'
+  remove.onclick = () => { row.remove(); update() }
+  row.append(remove)
+  row.printed = line.total ?? null // kept so that a wrong line total in a file is still reported
+  row.addEventListener('input', e => { if (e.target.dataset.key !== 'description') row.printed = null })
+  $('lines').append(row)
+}
+
+function read() {
+  const invoice = {...extra, lines: []}
+  for (const field of form.querySelectorAll('[name]')) {
+    const [group, key] = field.name.split('.'), empty = field.type === 'date' || field.type === 'number' || field.name === 'payment.method'
+    const value = field.value === '' && empty ? null : field.value
+    if (key) (invoice[group] ??= {})[key] = value
+    else invoice[group] = value
+  }
+  for (const row of $('lines').children) {
+    const line = {total: row.printed}
+    for (const input of row.querySelectorAll('input')) line[input.dataset.key] = input.value === '' && input.type === 'number' ? null : input.value
+    line.discount ??= 0; line.vat_rate ??= 0
+    invoice.lines.push(line)
+  }
+  return invoice
+}
+function write(invoice) {
+  extra = invoice.currency ? {currency: invoice.currency} : {}
+  for (const field of form.querySelectorAll('[name]')) {
+    const [group, key] = field.name.split('.')
+    field.value = (key ? invoice[group]?.[key] : invoice[group]) ?? (field.tagName === 'SELECT' && !key ? field.options[0].value : '')
+  }
+  $('lines').replaceChildren()
+  for (const line of invoice.lines?.length ? invoice.lines : [{}]) addLine(line)
+  translate(); update()
+}
+const started = i => [i.number, i.issue_date, i.seller.name, i.client.name, i.seller.ice, i.lines[0]?.description].some(Boolean)
+const post = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+const input = path => {
+  const [group, i, key] = path.split('.')
+  return group === 'lines' ? $('lines').children[i || 0]?.querySelector(`[data-key="${key === 'total' || !key ? 'quantity' : key}"]`) ?? $('add') : form.elements[path]
+}
+
+function update() { clearTimeout(timer); timer = setTimeout(run, 250) }
+async function run() {
+  const mine = ++turn, invoice = read(), summary = $('summary')
+  computed = null
+  form.querySelectorAll('.error,.warning').forEach(e => e.classList.remove('error','warning'))
+  $('xml').disabled = true
+  if (!started(invoice)) { $('findings').replaceChildren(); summary.className = ''; summary.textContent = t('start'); return }
+  let result
+  try {
+    const response = await post(`/api/check?lang=${lang}`, invoice)
+    if (!response.ok) throw new Error(response.status)
+    result = await response.json()
+  } catch { if (mine === turn) { $('findings').replaceChildren(); summary.className = 'bad'; summary.textContent = t('failed') } return }
+  if (mine !== turn) return
+  computed = result.computed
+  const errors = result.findings.filter(f => f.severity === 'error').length
+  summary.className = errors ? 'bad' : 'good'
+  summary.textContent = errors ? t('bad') + errors : t('good')
+  $('xml').disabled = !result.valid
+  $('findings').replaceChildren(...result.findings.map(f => {
+    const item = document.createElement('li'), button = document.createElement('button'), kind = document.createElement('b')
+    kind.className = 't-' + f.severity; kind.textContent = t(f.severity)
+    button.append(kind, f.message)
+    if (f.law) { const law = document.createElement('small'); law.textContent = f.law; law.dir = 'ltr'; law.style.textAlign = lang === 'ar' ? 'right' : ''; button.append(law) }
+    button.onclick = () => input(f.field)?.focus()
+    if (f.severity !== 'info') input(f.field)?.classList.add(f.severity)
+    item.append(button); return item
+  }))
+}
+function save(blob, name) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob); link.download = name; link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+const fileName = ext => `${(read().number || 'invoice').replace(/[^\w-]+/g, '-')}.${ext}`
+
+form.addEventListener('input', update)
+form.addEventListener('submit', e => e.preventDefault())
+$('lang').onchange = e => { lang = e.target.value; try { localStorage.setItem('lang', lang) } catch {} translate(); run() }
+$('add').onclick = () => { addLine(); translate(); $('lines').lastChild.querySelector('input').focus() }
+$('fill').onclick = async () => {
+  await run()
+  if (computed) { for (const key in computed) form.elements[`totals.${key}`].value = computed[key]; update() }
+}
+$('example').onclick = () => { notice(''); write(EXAMPLE) }
+$('clear').onclick = () => { notice(''); computed = null; write({}) }
+$('open').onclick = () => $('file').click()
+$('file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''
+  if (!file) return
+  const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+  try {
+    if (pdf) {
+      const body = new FormData(); body.append('file', file)
+      const response = await fetch('/api/read-pdf', {method:'POST', body})
+      if (!response.ok) throw new Error()
+      write(await response.json()); notice('draft')
+    } else {
+      const invoice = JSON.parse(await file.text())
+      if (!(await post('/api/check', invoice)).ok) throw new Error()
+      notice(''); write(invoice)
+    }
+  } catch { notice(pdf ? 'unreadable' : 'bad_json') }
+}
+$('json').onclick = () => save(new Blob([JSON.stringify(read(), null, 2)], {type:'application/json'}), fileName('json'))
+$('xml').onclick = async () => {
+  const response = await post('/api/ubl', read())
+  if (response.ok) save(await response.blob(), fileName('xml')); else run()
+}
+$('lang').value = lang
+write({})
+</script>
+</body>
+</html>

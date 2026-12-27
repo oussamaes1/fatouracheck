@@ -1,0 +1,50 @@
+{
+  "number": "FA-2026-0042",
+  "issue_date": "2026-12-15",
+  "due_date": "2027-01-14",
+  "seller": {
+    "name": "Atlas Exemple SARL",
+    "address": "12 rue des Oliviers, Casablanca",
+    "ice": "999000111000015",
+    "tax_id": "99000111",
+    "business_tax_id": "99000222",
+    "trade_register": "99333 Casablanca"
+  },
+  "client": {
+    "name": "Riad Exemple SARL",
+    "address": "5 avenue de la Menara, Marrakech",
+    "ice": "999000222000025"
+  },
+  "lines": [
+    {
+      "description": "Création de site web",
+      "quantity": "1",
+      "unit_price": "8000",
+      "vat_rate": "20",
+      "total": "8000"
+    },
+    {
+      "description": "Hébergement, par mois",
+      "quantity": "12",
+      "unit_price": "150",
+      "vat_rate": "20",
+      "total": "1800"
+    },
+    {
+      "description": "Transport de matériel",
+      "quantity": "2",
+      "unit_price": "250",
+      "vat_rate": "10",
+      "total": "500"
+    }
+  ],
+  "totals": {
+    "before_vat": "10300",
+    "vat": "2010",
+    "with_vat": "12310"
+  },
+  "payment": {
+    "method": "transfer",
+    "reference": "VIR-20261215"
+  }
+}
