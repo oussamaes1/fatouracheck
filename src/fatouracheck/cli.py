@@ -1,6 +1,7 @@
 """Command line: fatouracheck check | ubl | serve"""
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,7 +33,8 @@ def main(argv=None) -> int:
     two.add_argument("-o", "--output", help="default: print it")
     three = commands.add_parser("serve", help="start the web page and API")
     three.add_argument("--host", default="127.0.0.1")
-    three.add_argument("--port", type=int, default=8000)
+    three.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 8000),
+                       help="default: the PORT variable, or 8000")
     args = parser.parse_args(argv)
     try:
         return {"check": _check, "ubl": _ubl, "serve": _serve}[args.command](args)

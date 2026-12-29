@@ -22,9 +22,13 @@ PAYMENT_WORDS = (("virement", "transfer"), ("cheque", "cheque"), ("espece", "cas
                  ("prelevement", "direct_debit"), ("effet", "bill"), ("lettre de change", "bill"))
 ADDRESS = (r"\s*(?:adresse\b|(?:n° ?)?[0-9]{1,4}(?: ?bis)?[ ,]+[a-z]|(?:rue|avenue|av|bd|boulevard|lot|lotissement|quartier|hay|"
            r"zone|route|km|residence|immeuble|imm|angle|place)\b)")
+MONTHS = ("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre",
+          "decembre")
+DATE = rf"\b([0-9]{{1,2}})(?:er)?(?:[/.-]([0-9]{{1,2}})[/.-]| +({'|'.join(MONTHS)}) +)([0-9]{{4}})\b"
+KNOWN_RATES = tuple(map(Decimal, (0, 7, 10, 14, 20)))
 COLUMNS = {"description": ("designation", "description", "libelle", "article", "prestation"),
-           "quantity": ("qte", "quantite", "qty"), "unit_price": ("p.u", "pu", "prix"),
-           "vat_rate": ("tva",), "discount": ("remise",), "total": ("total", "montant")}
+           "quantity": ("qte", "qt", "quant", "qty"), "unit_price": ("p.u", "pu", "prix"),
+           "vat_rate": ("tva", "t.v.a", "taux tva", "taux de tva"), "discount": ("remise",), "total": ("total", "montant")}
 
 
 class UnreadablePdf(ValueError):
@@ -35,7 +39,7 @@ def _plain(text: str) -> str:
     """Lower case without accents, keeping the length so positions still match."""
     out = []
     for char in text:
-        base = unicodedata.normalize("NFD", char)[0]
+        base = unicodedata.normalize("NFD", "°" if char == "º" else char)[0]
         low = base.lower()
         out.append(low if len(low) == 1 else base)
     return "".join(out)
@@ -60,12 +64,35 @@ def parse_amount(text: str) -> Optional[Decimal]:
     return Decimal(value)
 
 
-def _date(text: str) -> Optional[date]:
-    found = re.search(r"\b([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})\b", text)
+def _date(plain: str) -> Optional[date]:
+    """The first date: 15/12/2026 or 15 decembre 2026."""
+    found = re.search(DATE, plain)
     try:
-        return date(int(found[3]), int(found[2]), int(found[1])) if found else None
+        return date(int(found[4]), int(found[2] or MONTHS.index(found[3]) + 1), int(found[1])) if found else None
     except ValueError:
         return None
+
+
+def _issue_date(plain: str) -> Optional[date]:
+    """The date with a label, else "Casablanca, le ...", else the only date that is not a payment date."""
+    rest = "\n".join(line for line in plain.split("\n") if "echeance" not in line)
+    for pattern in (rf"\bdate\b[^\n]*?{DATE}", rf"\ble +{DATE}"):
+        found = re.search(pattern, rest)
+        if found:
+            return _date(found.group())
+    dates = {_date(m.group()) for m in re.finditer(DATE, rest)}
+    return dates.pop() if len(dates) == 1 else None
+
+
+def _payment(plain: str, text: str) -> Payment:
+    for found in re.finditer(r"\b(?:(?:mode|moyen|conditions?) de (?:paiement|reglement)|paiement|reglement|reglee?|payee?|payable)\b"
+                             r"([^\n]+)", plain):
+        method = next((m for word, m in PAYMENT_WORDS if word in found[1]), None)
+        if method:
+            number = re.search(r"n° *:? *([a-z0-9][\w/-]*)", found[1])
+            start = found.start(1)
+            return Payment(method=method, reference=text[start + number.start(1):start + number.end(1)] if number else "")
+    return Payment()
 
 
 def _after(pattern: str, plain: str, text: str) -> str:
@@ -89,7 +116,49 @@ def _address(plain: str, text: str, start: int) -> str:
     return ""
 
 
-def _lines(tables: List[List[List[Optional[str]]]]) -> List[Line]:
+def _column(cell: str) -> Optional[str]:
+    """Which column a heading stands for."""
+    name = next((n for n, words in COLUMNS.items() if any(cell.startswith(w) for w in words)), None)
+    # "Montant TVA" and "Total TTC" are not the total before VAT.
+    return None if name in ("unit_price", "total") and re.search(r"t\.?v\.?a|t\.?t\.?c", cell) else name
+
+
+def _table_without_borders(words: List[dict]) -> List[List[str]]:
+    """Rebuilds a table from the positions of the words, for invoices that draw no lines around the cells."""
+    rows: List[List[dict]] = []
+    for word in sorted(words, key=lambda w: (w["top"] + w["bottom"]) / 2):
+        middle = (word["top"] + word["bottom"]) / 2
+        if rows and rows[-1][0]["top"] < middle < rows[-1][0]["bottom"]:
+            rows[-1].append(word)
+        else:
+            rows.append([word])
+    headings: List[dict] = []
+    table = []
+    for row in rows:
+        cells: List[dict] = []
+        for word in sorted(row, key=lambda w: w["x0"]):
+            # A gap wider than a normal space starts a new cell.
+            if cells and word["x0"] - cells[-1]["x1"] < 0.6 * (word["bottom"] - word["top"]):
+                cells[-1]["text"] += " " + word["text"]
+                cells[-1]["x1"] = word["x1"]
+            else:
+                cells.append({"text": word["text"], "x0": word["x0"], "x1": word["x1"]})
+        if not headings:
+            if {"description", "quantity", "unit_price"} <= {_column(_plain(cell["text"])) for cell in cells}:
+                headings = cells
+                table.append([cell["text"] for cell in cells])
+            continue
+        values = [""] * len(headings)
+        for cell in cells:
+            distance = [max(h["x0"] - cell["x1"], cell["x0"] - h["x1"], 0) for h in headings]
+            nearest = distance.index(min(distance))
+            values[nearest] = f"{values[nearest]} {cell['text']}".strip()
+        table.append(values)
+    return table
+
+
+def _lines(tables: List[List[List[Optional[str]]]], usual_rate: Optional[Decimal] = None) -> List[Line]:
+    """usual_rate: the VAT rate for lines that do not show one."""
     result = []
     for table in tables:
         columns: Dict[str, int] = {}
@@ -97,11 +166,12 @@ def _lines(tables: List[List[List[Optional[str]]]]) -> List[Line]:
             cells = [(cell or "").replace("\n", " ").strip() for cell in row]
             if not columns:
                 for i, cell in enumerate(map(_plain, cells)):
-                    name = next((n for n, words in COLUMNS.items() if any(cell.startswith(w) for w in words)), None)
+                    name = _column(cell)
                     if name and name not in columns:
                         columns[name] = i
                 if not {"description", "quantity", "unit_price"} <= set(columns):
                     columns = {}
+                percent = "%" in cells[columns["vat_rate"]] if "vat_rate" in columns else False
                 continue
             get = {name: cells[i] for name, i in columns.items()}
             quantity, price = parse_amount(get["quantity"]), parse_amount(get["unit_price"])
@@ -110,8 +180,11 @@ def _lines(tables: List[List[List[Optional[str]]]]) -> List[Line]:
             values = {"description": get["description"][:500], "quantity": quantity, "unit_price": price,
                       "total": parse_amount(get.get("total", ""))}
             rate = parse_amount(get.get("vat_rate", ""))
-            if rate is not None and rate <= 100:
+            # Without a % sign, the column may hold the amount of VAT.
+            if rate is not None and rate <= 100 and (percent or "%" in get["vat_rate"] or rate in KNOWN_RATES):
                 values["vat_rate"] = rate
+            elif usual_rate is not None:
+                values["vat_rate"] = usual_rate
             if "%" not in get.get("discount", ""):
                 values["discount"] = parse_amount(get.get("discount", "")) or Decimal(0)
             result.append(Line(**values))
@@ -125,6 +198,8 @@ def read_pdf(source: Union[bytes, BinaryIO]) -> Invoice:
             pages = pdf.pages[:MAX_PAGES]
             text = "\n".join(page.extract_text() or "" for page in pages)
             tables = [table for page in pages for table in page.extract_tables()]
+            if not _lines(tables):
+                tables = [_table_without_borders(page.extract_words()) for page in pages]
     except Exception as exc:  # pdfplumber raises many unrelated types for a broken file
         raise UnreadablePdf("This file could not be read as a PDF.") from exc
     if len(text.strip()) < 20:
@@ -164,24 +239,25 @@ def read_text(text: str, tables: Optional[list] = None) -> Invoice:
     seller.business_tax_id = _after(
         r"\b(?:t\.?p\b\.?|taxe\s+professionnelle|patente)[\s:n°.]*([0-9]{5,10})\b", plain, text)
 
-    issued = re.search(r"^.*\bdate\b(?!.{0,4}echeance)[^\n]*$", plain, re.M)
     due = re.search(r"\becheance\b[^\n]*", plain)
-    paid = _after(r"\b(?:mode de |reglement par |paiement par )(?:paiement|reglement)?([^\n]+)", plain, text)
-    method = next((m for word, m in PAYMENT_WORDS if word in _plain(paid)), None)
+    exemption = _after(r"((?:exoner|tva non applicable|hors champ)[^\n]*)", plain, text)[:500]
+    rates = {parse_amount(rate) for rate in re.findall(r"\bt\.?v\.?a\b[^0-9\n]*([0-9]{1,2}(?:[.,][0-9]+)?) ?%", plain)}
+    usual_rate = rates.pop() if len(rates) == 1 else Decimal(0) if exemption and not rates else None
 
     def amount(label: str) -> Optional[Decimal]:
         return parse_amount(_after(rf"\b(?:{label})\b[^0-9\n-]*({AMOUNT})", plain, text))
 
     vat = [parse_amount(text[m.start(1):m.end(1)]) for m in re.finditer(
-        rf"^\s*(?:total |montant )?(?:de la )?t\.?v\.?a\b\.?(?: *\(?[0-9]+(?:[.,][0-9]+)? ?%\)?)?[^0-9\n%]*({AMOUNT})[^0-9%\n]*$", plain, re.M)]
+        rf"^(?![^\n]*(?:non applicable|\bart))\s*(?:total |montant )?(?:de la )?t\.?v\.?a\b\.?(?: *\(?[0-9]+(?:[.,][0-9]+)? ?%\)?)?[^0-9\n%]*({AMOUNT})[^0-9%\n]*$", plain, re.M)]
     return Invoice(
-        number=_after(r"\bfacture\s*(?:n[°ou]?\.?|numero|#)?\s*:?\s*([a-z0-9][\w/.-]*[0-9][\w/.-]*)", plain, text)[:500],
-        issue_date=_date(issued.group()) if issued else None,
+        number=_after(r"\bfacture(?: *(?:n[°ou]?\.?|numero|#)\s*:?\s*| *:? *)((?:[a-z0-9][\w/.-]*)?[0-9][\w/.-]*)", plain, text)[:500],
+        issue_date=_issue_date(plain),
         due_date=_date(due.group()) if due else None,
-        seller=seller, client=buyer, lines=_lines(tables or [])[:1000],
+        seller=seller, client=buyer, lines=_lines(tables or [], usual_rate)[:1000],
         totals=Totals(before_vat=amount(r"total h\.?t|montant h\.?t"),
                       vat=sum(vat, Decimal(0)) if vat else None,
                       with_vat=amount(r"total t\.?t\.?c|montant t\.?t\.?c|net a payer")),
-        payment=Payment(method=method),
-        exemption_reason=_after(r"((?:exoner|tva non applicable|hors champ)[^\n]*)", plain, text)[:500],
+        payment=_payment(plain, text),
+        exemption_reason=exemption,
+        seller_regime="auto_entrepreneur" if re.search(r"\bauto[- ]entrepreneur", plain[:at]) else "standard",
     )

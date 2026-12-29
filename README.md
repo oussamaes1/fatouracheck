@@ -49,6 +49,18 @@ fatouracheck ubl invoice.json -o invoice.xml
 
 `check` exits with 1 when an invoice has errors, so scripts can use it. See [`examples/`](examples) for the JSON format. The companies there are invented.
 
+## Put it online
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/oussamaes1/fatouracheck)
+
+`render.yaml` sets up a free Render service. Any host that runs Docker works too. The settings are environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `PORT` | Port to listen on, 8000 by default |
+| `CONTACT` | Email address or https link for the page's contact link. Default: this repository's issues |
+| `CLIENT_IP_HEADER` | Header in which your proxy puts the visitor's address, needed for the request limit. Set it only behind a proxy that always overwrites that header |
+
 ## Python
 
 ```python
@@ -61,13 +73,13 @@ for problem in check(invoice, lang="fr"):
 
 ## API
 
-`fatouracheck serve` also starts an API, documented at `/docs`: `POST /api/check`, `POST /api/read-pdf` and `POST /api/ubl`. Invoices are not stored. There is no login or rate limit, so add both before you open it to the internet.
+`fatouracheck serve` also starts an API, documented at `/docs`: `POST /api/check`, `POST /api/read-pdf` and `POST /api/ubl`. Invoices are not stored. Each visitor can send 120 requests and 10 PDFs a minute, and a PDF that takes more than 20 seconds is refused. There is no login.
 
 ## Limits
 
 - **It is not legal or tax advice.** The rules follow the 2026 tax code (CGI) as described in public guides. Have an accountant confirm them before you rely on them.
 - **E-invoicing is not mandatory yet.** The 2027 finance law makes it optional at first and leaves the thresholds to a later regulation. Morocco has not published a technical format, so the XML is standard UBL 2.1 and will probably need changes. Nothing is sent to the tax office.
-- **PDF reading is basic.** It reads French-language PDFs that contain text and suggests values for you to review. Scans, photos and Arabic PDFs are not supported.
+- **PDF reading is basic.** It reads French-language PDFs that contain text, with or without lines around the table, and suggests values for you to review. Scans, photos and Arabic PDFs are not supported.
 - A correct ICE key means the number is well formed, not that the company exists.
 - Credit notes, deposits and withholding tax are not supported.
 

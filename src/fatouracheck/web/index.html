@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="Oussama Essabti">
-<title>FatouraCheck</title>
+<title>FatouraCheck : vérifier une facture marocaine (ICE, TVA, mentions)</title>
+<meta name="description" content="Vérifiez gratuitement une facture marocaine : mentions obligatoires, ICE, TVA et totaux. En français, arabe et anglais.">
+<meta property="og:title" content="FatouraCheck">
+<meta property="og:description" content="Vérifiez gratuitement une facture marocaine avant de l'envoyer. تحقق مجانا من الفاتورة المغربية قبل إرسالها.">
+<meta property="og:type" content="website">
 <link rel="icon" href="data:,">
 <style>
 :root { --bg:#f3f4f9; --card:#fff; --ink:#1a1c2b; --soft:#5b6078; --line:#d5d8e5; --accent:#4b3fc4; --on-accent:#fff;
@@ -16,6 +20,7 @@ body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui
 header, main, footer { max-width:1180px; margin:0 auto; padding:0 20px; }
 header { display:flex; flex-wrap:wrap; gap:8px 24px; align-items:end; justify-content:space-between; padding-top:28px; padding-bottom:20px; }
 h1 { margin:0; font-size:30px; line-height:1.2; letter-spacing:-.02em; }
+.beta { font-size:13px; font-weight:600; letter-spacing:0; vertical-align:middle; padding:2px 8px; border:1px solid var(--accent); border-radius:99px; color:var(--accent); }
 header p { margin:4px 0 0; color:var(--soft); }
 main { display:grid; grid-template-columns:minmax(0,1fr) 350px; gap:20px; align-items:start; }
 section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
@@ -42,18 +47,23 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 #findings b { display:block; font-size:13px; } #findings small { display:block; color:var(--soft); }
 .t-error { color:var(--error); } .t-warning { color:var(--warning); } .t-info { color:var(--info); }
 #notice { padding:12px 16px; border:1px solid var(--line); border-radius:8px; background:var(--card); margin-bottom:16px; }
+#contact { border-top:1px solid var(--line); margin-top:16px; padding-top:14px; } #contact p { margin:4px 0 8px; }
+#contact a { color:var(--accent); font-weight:600; }
 .stack { display:grid; gap:8px; } .soft { color:var(--soft); font-size:14px; }
 footer { color:var(--soft); font-size:14px; padding-top:8px; padding-bottom:32px; }
 footer a { color:inherit; }
 [hidden] { display:none !important; }
-@media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } #result { position:static; } }
+#jump { display:none; }
+@media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } #result { position:static; }
+  #jump:not([hidden]) { display:block; position:fixed; inset:auto 16px 16px; min-height:50px; color:#fff; background:#1c7044; border:0;
+    box-shadow:0 4px 16px #0005; } #jump.bad { background:#b3261e; } footer { padding-bottom:88px; } }
 @media (max-width:600px) { .line { grid-template-columns:1fr 1fr; padding-bottom:12px; border-bottom:1px solid var(--line); }
   .line label:first-child { grid-column:1/-1; } }
 </style>
 </head>
 <body>
 <header>
-  <div><h1>FatouraCheck</h1><p data-t="tagline"></p></div>
+  <div><h1>FatouraCheck <span class="beta">Beta</span></h1><p data-t="tagline"></p></div>
   <label><span data-t="language"></span>
     <select id="lang"><option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option></select>
   </label>
@@ -109,8 +119,11 @@ footer a { color:inherit; }
       <button id="json" data-t="json"></button>
       <p class="soft" data-t="xml_note"></p>
     </div>
+    <div id="contact"><b data-t="contact_title"></b><p class="soft" data-t="contact_text"></p>
+      <a href="{{contact}}" target="_blank" rel="noopener" data-t="contact"></a></div>
   </section>
 </main>
+<button type="button" id="jump" hidden></button>
 <footer><p data-t="privacy"></p><p>© 2026 Oussama Essabti · <a href="https://github.com/oussamaes1/fatouracheck">GitHub</a> · <a href="/docs">API</a></p></footer>
 <script>
 const T = {
@@ -144,6 +157,10 @@ const T = {
  draft:["Read from your PDF. Compare every field with the original: an empty field may only mean that it was not recognised.","Lu depuis votre PDF. Comparez chaque champ avec l'original : un champ vide peut simplement ne pas avoir été reconnu.","تمت القراءة من ملف PDF. قارن كل خانة مع الأصل: الخانة الفارغة قد تعني فقط أنه لم يتم التعرف عليها."],
  unreadable:["This PDF could not be read. Scans and photos are not supported yet. You can fill in the form instead.","Ce PDF n'a pas pu être lu. Les scans et photos ne sont pas encore pris en charge. Vous pouvez remplir le formulaire.","تعذرت قراءة هذا الملف. الصور والملفات الممسوحة ضوئيا غير مدعومة بعد. يمكنك ملء الاستمارة."],
  bad_json:["This is not a FatouraCheck JSON file.","Ce n'est pas un fichier JSON FatouraCheck.","هذا ليس ملف JSON خاصا بـ FatouraCheck."],
+ busy:["Too many requests. Wait a minute and try again.","Trop de demandes. Attendez une minute puis réessayez.","طلبات كثيرة. انتظر دقيقة ثم حاول مرة أخرى."],
+ contact_title:["Something wrong, or need help?","Une erreur, ou besoin d'aide ?","وجدت خطأ أو تحتاج مساعدة؟"],
+ contact_text:["This is a free trial version. Tell me what to improve, or ask for help with your company's invoices. Remove private details before sending an invoice.","Ceci est une version d'essai gratuite. Dites-moi quoi améliorer, ou demandez de l'aide pour les factures de votre entreprise. Retirez les données privées avant d'envoyer une facture.","هذه نسخة تجريبية مجانية. أخبرني بما يجب تحسينه، أو اطلب المساعدة في فواتير شركتك. احذف المعلومات الخاصة قبل إرسال أي فاتورة."],
+ contact:["Contact Oussama","Contacter Oussama","تواصل مع أسامة"],
  failed:["The check did not work. Look for unusual values, or try again.","La vérification a échoué. Cherchez une valeur inhabituelle ou réessayez.","فشل التحقق. ابحث عن قيمة غير عادية أو حاول مرة أخرى."],
 }
 const EXAMPLE = {number:"FA-2026-0044",issue_date:"2026-12-15",due_date:"2027-01-14",
@@ -221,24 +238,37 @@ const input = path => {
   return group === 'lines' ? $('lines').children[i || 0]?.querySelector(`[data-key="${key === 'total' || !key ? 'quantity' : key}"]`) ?? $('add') : form.elements[path]
 }
 
+// On a phone the result is far below the form, so a button at the bottom shows it and goes there.
+let resultVisible = false
+function jump() {
+  const summary = $('summary')
+  $('jump').textContent = summary.textContent + ' ↓'
+  $('jump').className = summary.className
+  $('jump').hidden = resultVisible || !summary.className
+}
+new IntersectionObserver(entries => { resultVisible = entries.at(-1).isIntersecting; jump() }).observe($('result'))
+$('jump').onclick = () => $('result').scrollIntoView({behavior:'smooth'})
+
 function update() { clearTimeout(timer); timer = setTimeout(run, 250) }
 async function run() {
   const mine = ++turn, invoice = read(), summary = $('summary')
   computed = null
   form.querySelectorAll('.error,.warning').forEach(e => e.classList.remove('error','warning'))
   $('xml').disabled = true
-  if (!started(invoice)) { $('findings').replaceChildren(); summary.className = ''; summary.textContent = t('start'); return }
-  let result
+  if (!started(invoice)) { $('findings').replaceChildren(); summary.className = ''; summary.textContent = t('start'); jump(); return }
+  let result, busy = false
   try {
     const response = await post(`/api/check?lang=${lang}`, invoice)
+    busy = response.status === 429
     if (!response.ok) throw new Error(response.status)
     result = await response.json()
-  } catch { if (mine === turn) { $('findings').replaceChildren(); summary.className = 'bad'; summary.textContent = t('failed') } return }
+  } catch { if (mine === turn) { $('findings').replaceChildren(); summary.className = 'bad'; summary.textContent = t(busy ? 'busy' : 'failed'); jump(); if (busy) { clearTimeout(timer); timer = setTimeout(run, 20000) } } return }
   if (mine !== turn) return
   computed = result.computed
   const errors = result.findings.filter(f => f.severity === 'error').length
   summary.className = errors ? 'bad' : 'good'
   summary.textContent = errors ? t('bad') + errors : t('good')
+  jump()
   $('xml').disabled = !result.valid
   $('findings').replaceChildren(...result.findings.map(f => {
     const item = document.createElement('li'), button = document.createElement('button'), kind = document.createElement('b')
@@ -272,18 +302,22 @@ $('file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''
   if (!file) return
   const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+  let busy = false
   try {
     if (pdf) {
       const body = new FormData(); body.append('file', file)
       const response = await fetch('/api/read-pdf', {method:'POST', body})
+      busy = [429, 503].includes(response.status)
       if (!response.ok) throw new Error()
       write(await response.json()); notice('draft')
     } else {
       const invoice = JSON.parse(await file.text())
-      if (!(await post('/api/check', invoice)).ok) throw new Error()
+      const response = await post('/api/check', invoice)
+      busy = response.status === 429
+      if (!response.ok) throw new Error()
       notice(''); write(invoice)
     }
-  } catch { notice(pdf ? 'unreadable' : 'bad_json') }
+  } catch { notice(busy ? 'busy' : pdf ? 'unreadable' : 'bad_json') }
 }
 $('json').onclick = () => save(new Blob([JSON.stringify(read(), null, 2)], {type:'application/json'}), fileName('json'))
 $('xml').onclick = async () => {

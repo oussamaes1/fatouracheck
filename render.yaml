@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: fatouracheck
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /
+    envVars:
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: CONTACT  # Render asks for it: an email address or an https link
+        sync: false
