@@ -191,7 +191,8 @@ function addLine(line = {}) {
     const box = document.createElement('label'), span = document.createElement('span'), input = document.createElement('input')
     span.dataset.t = label
     input.dataset.key = name
-    if (name !== 'description') { input.type = 'number'; input.step = 'any' }
+    if (name === 'description') input.dir = 'auto'
+    else { input.type = 'number'; input.step = 'any' }
     input.value = line[name] ?? (name === 'vat_rate' ? 20 : '')
     if (name === 'discount' && Number(input.value) === 0) input.value = ''
     box.append(span, input); row.append(box)
@@ -324,6 +325,8 @@ $('xml').onclick = async () => {
   const response = await post('/api/ubl', read())
   if (response.ok) save(await response.blob(), fileName('xml')); else run()
 }
+// French text on the Arabic page keeps its own direction: "12 rue ...", not "rue ... 12".
+form.querySelectorAll('input:not([type]):not([dir])').forEach(e => { e.dir = 'auto' })
 $('lang').value = lang
 write({})
 </script>
